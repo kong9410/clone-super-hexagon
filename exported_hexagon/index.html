@@ -2,7 +2,10 @@
 <html lang="en">
 	<head>
 		<meta charset="utf-8">
-		<meta name="viewport" content="width=device-width, user-scalable=no, initial-scale=1.0">
+		<meta name="viewport" content="width=device-width, height=device-height, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+		<meta name="mobile-web-app-capable" content="yes">
+		<meta name="apple-mobile-web-app-capable" content="yes">
+		<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 		<title>Super Hexagon</title>
 		<style>
 html, body, #canvas {
@@ -11,15 +14,28 @@ html, body, #canvas {
 	border: 0;
 }
 
+html, body {
+	width: 100%;
+	height: 100%;
+	height: 100dvh;
+	position: fixed;
+	overflow: hidden;
+	overscroll-behavior: none;
+}
+
 body {
 	color: white;
 	background-color: black;
-	overflow: hidden;
 	touch-action: none;
+	-webkit-touch-callout: none;
+	-webkit-user-select: none;
+	user-select: none;
 }
 
 #canvas {
 	display: block;
+	width: 100%;
+	height: 100%;
 }
 
 #canvas:focus {
@@ -44,6 +60,7 @@ body {
 	justify-content: center;
 	align-items: center;
 	visibility: hidden;
+	z-index: 1;
 }
 
 #status-splash {
@@ -72,7 +89,8 @@ body {
 
 #status-progress {
 	bottom: 10%;
-	width: 50%;
+	width: 70%;
+	max-width: 20rem;
 	margin: 0 auto;
 }
 
@@ -83,7 +101,7 @@ body {
 	color: #e0e0e0;
 	font-family: 'Noto Sans', 'Droid Sans', Arial, sans-serif;
 	line-height: 1.3;
-	margin: 0 2rem;
+	margin: 0 1.5rem;
 	overflow: hidden;
 	padding: 1rem;
 	text-align: center;
@@ -111,7 +129,7 @@ body {
 
 		<script src="Super Hexagon.js"></script>
 		<script>
-const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"Super Hexagon","experimentalVK":false,"fileSizes":{"Super Hexagon.pck":24254908,"Super Hexagon.wasm":37896978},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
+const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":false,"executable":"Super Hexagon","experimentalVK":false,"fileSizes":{"Super Hexagon.pck":24254908,"Super Hexagon.wasm":37896978},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
 const GODOT_THREADS_ENABLED = false;
 const engine = new Engine(GODOT_CONFIG);
 
@@ -119,9 +137,21 @@ const engine = new Engine(GODOT_CONFIG);
 	const statusOverlay = document.getElementById('status');
 	const statusProgress = document.getElementById('status-progress');
 	const statusNotice = document.getElementById('status-notice');
+	const canvas = document.getElementById('canvas');
 
 	let initializing = true;
 	let statusMode = '';
+	let gameStarted = false;
+
+	function isMobileBrowser() {
+		return ('ontouchstart' in window) || /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);
+	}
+
+	function focusCanvas() {
+		if (canvas) {
+			canvas.focus();
+		}
+	}
 
 	function setStatusMode(mode) {
 		if (statusMode === mode || !initializing) {
@@ -130,6 +160,7 @@ const engine = new Engine(GODOT_CONFIG);
 		if (mode === 'hidden') {
 			statusOverlay.remove();
 			initializing = false;
+			focusCanvas();
 			return;
 		}
 		statusOverlay.style.visibility = 'visible';
@@ -162,42 +193,11 @@ const engine = new Engine(GODOT_CONFIG);
 		initializing = false;
 	}
 
-	const missing = Engine.getMissingFeatures({
-		threads: GODOT_THREADS_ENABLED,
-	});
-
-	if (missing.length !== 0) {
-		if (GODOT_CONFIG['serviceWorker'] && GODOT_CONFIG['ensureCrossOriginIsolationHeaders'] && 'serviceWorker' in navigator) {
-			let serviceWorkerRegistrationPromise;
-			try {
-				serviceWorkerRegistrationPromise = navigator.serviceWorker.getRegistration();
-			} catch (err) {
-				serviceWorkerRegistrationPromise = Promise.reject(new Error('Service worker registration failed.'));
-			}
-			// There's a chance that installing the service worker would fix the issue
-			Promise.race([
-				serviceWorkerRegistrationPromise.then((registration) => {
-					if (registration != null) {
-						return Promise.reject(new Error('Service worker already exists.'));
-					}
-					return registration;
-				}).then(() => engine.installServiceWorker()),
-				// For some reason, `getRegistration()` can stall
-				new Promise((resolve) => {
-					setTimeout(() => resolve(), 2000);
-				}),
-			]).then(() => {
-				// Reload if there was no error.
-				window.location.reload();
-			}).catch((err) => {
-				console.error('Error while registering service worker:', err);
-			});
-		} else {
-			// Display the message as usual
-			const missingMsg = 'Error\nThe following features required to run Godot projects on the Web are missing:\n';
-			displayFailureNotice(missingMsg + missing.join('\n'));
+	function startGame() {
+		if (gameStarted) {
+			return;
 		}
-	} else {
+		gameStarted = true;
 		setStatusMode('progress');
 		engine.startGame({
 			'onProgress': function (current, total) {
@@ -213,8 +213,33 @@ const engine = new Engine(GODOT_CONFIG);
 			setStatusMode('hidden');
 		}, displayFailureNotice);
 	}
+
+	function promptMobileStart() {
+		setStatusMode('notice');
+		setStatusNotice('Tap to start\n(첫 실행 시 다운로드에 시간이 걸릴 수 있습니다)');
+		const onStart = function () {
+			statusOverlay.removeEventListener('click', onStart);
+			statusOverlay.removeEventListener('touchstart', onStart);
+			focusCanvas();
+			startGame();
+		};
+		statusOverlay.addEventListener('click', onStart);
+		statusOverlay.addEventListener('touchstart', onStart, { passive: true });
+	}
+
+	const missing = Engine.getMissingFeatures({
+		threads: GODOT_THREADS_ENABLED,
+	});
+
+	if (missing.length !== 0) {
+		const missingMsg = 'Error\nThe following features required to run Godot projects on the Web are missing:\n';
+		displayFailureNotice(missingMsg + missing.join('\n'));
+	} else if (isMobileBrowser()) {
+		promptMobileStart();
+	} else {
+		startGame();
+	}
 }());
 		</script>
 	</body>
 </html>
-
